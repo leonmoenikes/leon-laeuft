@@ -18,6 +18,8 @@ exports['Erledigte Einheit wird abgehakt, Testlauf startet im Rennmodus'] = asyn
   await pg.evaluate(() => { const cfg = { goal: '10k', time: 3000, cur: 0, per: 3, weeks: 10, days: [1, 3, 6], start: '2026-11-09' }; coach = { cfg, sessions: genCoach(cfg) }; saveCoach(); startSess('s0_2'); });
   await pg.click('#runwait .btn.fill');
   await pg.evaluate(() => { R.stepDist = R.steps[0].dist; R.totalDist = R.stepDist; R.stepTime = R.total = 3000; tick(); });
+  eq(await pg.evaluate(() => [R.state, R.steps[R.i].type]), ['run', 'post'], 'Einheit endet nicht von selbst');
+  await pg.click('.ctl .cbtn:has-text("Beenden")');
   const r = await pg.evaluate(() => { const s = coach.sessions.find(x => x.id === 's0_2'); return [!!s.done, runs[runs.length - 1].kind]; });
   eq(r, [true, 'coach'], 'Einheit erledigt');
   await pg.evaluate(() => { show('coach'); startSess(coach.sessions.find(s => s.kind === 'test').id); });

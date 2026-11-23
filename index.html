@@ -467,7 +467,7 @@ th{color:var(--mut);font-weight:500;font-size:12px;text-transform:uppercase}
 </div>
 
 <script>
-const APP_VER='2026-11-11.1'; // bei Änderungen hochzählen – wird in den Einstellungen angezeigt
+const APP_VER='2026-11-23.1'; // bei Änderungen hochzählen – wird in den Einstellungen angezeigt
 /* ---------- Helfer ---------- */
 // Zeitbasis für die Lauf-Engine: Wanduhr. performance.now() bleibt auf dem iPhone stehen, solange das
 // Gerät schläft (gesperrter Bildschirm ohne Musik) – die Laufzeit wäre danach zu kurz.
@@ -558,7 +558,7 @@ function show(v){
 
 /* ---------- Training (Startseite) ---------- */
 const stepSec=s=>s.type==='run'?s.dist/1000*s.pace:s.dur;
-function segHTML(steps,live){return steps.map(s=>`<i class="k-${s.type}" style="flex:${Math.max(1,Math.round(stepSec(s)))}">${live?'<b></b>':''}</i>`).join('')}
+function segHTML(steps,live){return steps.filter(s=>s.type!=='post').map(s=>`<i class="k-${s.type}" style="flex:${Math.max(1,Math.round(stepSec(s)))}">${live?'<b></b>':''}</i>`).join('')}
 const IC={clock:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   route:'<svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h7.5"/></svg>',
   rep:'<svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>',
@@ -677,7 +677,8 @@ function renderEd(){
     </div>`).join('')}
     <div style="margin-top:14px"><button class="btn" onclick="addSet()">Weiteren Satz hinzufügen</button></div>
     <div class="head">Abwärmen</div>
-    <div class="group"><label class="cell"><span class="l">Cool-down (Minuten)</span><input type="number" inputmode="numeric" min="0" value="${ed.cool}" oninput="ed.cool=num(this.value);edSum()"></label></div>`;
+    <div class="group"><label class="cell"><span class="l">Cool-down (Minuten)</span><input type="number" inputmode="numeric" min="0" value="${ed.cool}" oninput="ed.cool=num(this.value);edSum()"></label></div>
+    <p class="foot">Nach dem letzten Abschnitt endet der Lauf nicht von selbst: Die App meldet „Training geschafft“ und zeichnet weiter auf, bis du „Beenden“ tippst.</p>`;
   }
   $('#edbody').innerHTML=h;
   if(ed.kind==='race')renderRaceSplits(raceDist(ed),ed.time);
@@ -984,6 +985,10 @@ function enterStep(i){
   if(R.free){const f=R.free;
     t=`Lauf. ${f.goal==='time'?spDur(f.dur):f.goal==='dist'?spDist(f.dist):'Freier Lauf'}${f.pace?'. Tempo '+spPace(f.pace):''}.`;
     tk=[TK.nm('Dauerlauf'),...(f.goal==='time'?TK.dur(f.dur):f.goal==='dist'?TK.dist(f.dist):[]),...(f.pace?TK.pace(f.pace,true):[])]}
+  if(s.type==='post'){ // Training geschafft – Aufzeichnung läuft weiter
+    if(settings.musicMode)playPattern('end');
+    else cue('end','Training geschafft. Die Aufzeichnung läuft weiter, bis du beendest.',true,['@fin']);
+    paint();return}
   cue(s.type,t,true,tk);paint();
 }
 function logStep(){
@@ -991,7 +996,14 @@ function logStep(){
   R.log.push({type:s.type,label:s.label,target:s.type==='run'?s.pace:null,tdist:s.dist||null,dist:R.stepDist,time:R.stepTime});
 }
 // carry: Sekunden, die über das Ende des Abschnitts hinausliefen (z. B. Bildschirm war kurz aus) – zählen zum nächsten
-function next(carry=0){logStep();if(R.i+1>=R.steps.length)finish(false);else{enterStep(R.i+1);R.stepTime=Math.max(0,carry)}}
+// Nach dem letzten Abschnitt eines Intervalltrainings (auch Plan-Einheiten) endet der Lauf nicht von selbst:
+// es folgt der offene Abschnitt "Auslaufen", bis "Beenden" getippt wird. Lauf mit Ziel und Rennen enden wie bisher.
+function next(carry=0){logStep();
+  if(R.i+1>=R.steps.length){
+    if(R.race||R.free||R.progDone){finish(false);return}
+    R.progDone=true;R.steps.push({type:'post',label:'Auslaufen'});
+  }
+  enterStep(R.i+1);R.stepTime=Math.max(0,carry)}
 function skipStep(){if(R&&R.state==='run'&&confirm('Abschnitt überspringen?'))next()}
 function togglePause(){
   if(!R||R.state!=='run')return;R.paused=!R.paused;if(R.paused&&R.track.length&&R.track[R.track.length-1])R.track.push(null);R.win=[];R.kf=null;R.spd=null;R.last=nowMs();
@@ -1030,7 +1042,7 @@ function tick(){
           else talk(pre+(d>th?`Pace ${pv}. Etwas schneller.`:d<-th?`Pace ${pv}. Etwas langsamer.`:s.tol?`Pace ${pv}. Passt.`:'Pace passt.'),
             [...(s.tol?['km',TK.n(cp)]:[]),...(d>th||d<-th||s.tol?TK.pace(p):[]),d>th?'@faster':d<-th?'@slower':'@ok'],true)}}
     }
-  }else{
+  }else if(s.type!=='post'){
     const rem=s.dur-R.stepTime;
     if(rem<=0){next(-rem);return}
     const c=Math.ceil(rem);
@@ -1043,16 +1055,18 @@ function tick(){
 const RING=703.7;
 function paint(){
   const s=R.steps[R.i];
-  $('#v-run').dataset.t=s.type;$('#lock').dataset.t=s.type;
+  const post=s.type==='post',vt=post?'cool':s.type;
+  $('#v-run').dataset.t=vt;$('#lock').dataset.t=vt;
   const p=curPace();
   let remTxt,unit,frac;
   const F=R.free;
   if(F&&F.goal==='time'){remTxt=fmtTime(Math.ceil(Math.max(0,F.dur-R.stepTime)));unit='verbleibend';frac=R.stepTime/F.dur}
   else if(F&&F.goal==='free'){remTxt=km2(R.stepDist);unit='Kilometer';frac=(R.stepDist%1000)/1000}
   else if(s.type==='run'){remTxt=String(Math.ceil(Math.max(0,s.dist-R.stepDist)));unit='Meter';frac=R.stepDist/s.dist}
+  else if(post){remTxt=fmtTime(R.stepTime);unit='seit Trainingsende';frac=1}
   else{remTxt=fmtTime(Math.ceil(Math.max(0,s.dur-R.stepTime)));unit='verbleibend';frac=R.stepTime/s.dur}
   frac=Math.min(1,Math.max(0,frac));
-  const sub=s.type==='run'?fmtDist(s.dist)+' @ '+fmtPace(s.pace)+' /km':s.type==='rest'?'Locker traben oder gehen':s.type==='warm'?'Locker einlaufen':'Locker auslaufen';
+  const sub=post?'Training geschafft · beenden, wann du willst':s.type==='run'?fmtDist(s.dist)+' @ '+fmtPace(s.pace)+' /km':s.type==='rest'?'Locker traben oder gehen':s.type==='warm'?'Locker einlaufen':'Locker auslaufen';
   ['#rtl','#ltl'].forEach(sel=>{const k=$(sel).children;for(let j=0;j<k.length;j++)k[j].firstChild.style.width=(j<R.i?100:j===R.i?frac*100:0)+'%'});
   let dtxt='',dcol='',tgt=s.pace,rsub=sub;
   const rc=R.race,rdiff=rc?racePlanAt(R.stepDist)-R.stepTime:0;
@@ -1080,6 +1094,7 @@ function paint(){
     $('#rdist').textContent=km2(R.totalDist);
     const single=s.type==='run'&&s.total===1;
     if(rc){$('#rcount').textContent=fmtTime(rc.T-rdiff);$('#rcountl').textContent='Prognose'}
+    else if(post){$('#rcount').textContent=fmtPace(R.totalDist>30?R.total/R.totalDist*1000:0);$('#rcountl').textContent='Ø Pace'}
     else{$('#rcount').textContent=single?fmtPace(R.stepDist>30?R.stepTime/R.stepDist*1000:0):cnt;$('#rcountl').textContent=single?'Ø Pace':'Intervall'}
     $('#rskip').hidden=!!(rc||F)||!nx;
     const ra=$('#ract');ra.hidden=!rc;
@@ -1087,7 +1102,7 @@ function paint(){
     $('#rnextdot').className=rc||F?'k-run':nx?'k-'+nx.type:'';
     if(rc){const sg=raceSeg(R.stepDist),i=rc.segs.indexOf(sg);$('#rnext').textContent=`Bei ${i+1===rc.segs.length?'Ziel':'km '+(i+1)}: Soll ${fmtTime(sg.cum)}`}
     else if(F)$('#rnext').textContent=F.goal==='time'?`Ende nach ${fmtTime(F.dur)}`:F.goal==='dist'?`Ziel bei ${fmtDist(F.dist)}`:'Beenden, wann du willst';
-    else $('#rnext').textContent=nx?(nx.type==='run'?`${nx.label} · ${fmtDist(nx.dist)} @ ${fmtPace(nx.pace)}`:nx.type==='rest'?`Pause · ${fmtTime(nx.dur)}`:`${nx.label} · ${fmtTime(nx.dur)}`):'Ziel – letzter Abschnitt';
+    else $('#rnext').textContent=nx?(nx.type==='run'?`${nx.label} · ${fmtDist(nx.dist)} @ ${fmtPace(nx.pace)}`:nx.type==='rest'?`Pause · ${fmtTime(nx.dur)}`:`${nx.label} · ${fmtTime(nx.dur)}`):post?'Beenden, wann du willst':'Auslaufen, bis du beendest';
   }else{
     $('#lstep').textContent=s.label;$('#lcount').textContent=s.type==='run'?cnt:'';
     $('#lrem').textContent=remTxt;$('#lunit').textContent=unit;
@@ -1102,6 +1117,7 @@ function paint(){
 // quiet: ohne Ansage (Speichern eines unterbrochenen Laufs)
 function finish(early,quiet=false){
   if(early&&R.stepTime>3)logStep();
+  const done=!early||!!R.progDone; // Programm komplett gelaufen (danach nur noch ausgelaufen)
   stopSensors();R.state='done';setLocked(false);clearLive();
   const rc=R.race;
   if(quiet){}
@@ -1109,7 +1125,7 @@ function finish(early,quiet=false){
     raceTalk(`Ziel! Endzeit ${spTime(R.total)}. ${good?'Zielzeit geknackt!':'Knapp vorbei.'}`,['#beep','@rfin','rtime',...TK.time(R.total),good?'@rgood':'@rmiss'],'end');
   }
   else if(settings.musicMode)playPattern('end');
-  else if(berlinOn())say(['#beep','@fin',...TK.km(R.totalDist),'@end']);
+  else if(berlinOn())say(['#beep',...(R.progDone?[]:['@fin']),...TK.km(R.totalDist),'@end']);
   else{speak(`Training beendet. ${(R.totalDist/1000).toFixed(2).replace('.',' Komma ')} Kilometer.`);beep(1320,0.5)}
   // Lauf und Rennen: Verlauf mit Kilometer-Splits statt eines einzigen Abschnitts
   const S=rc||R.free;
@@ -1122,7 +1138,7 @@ function finish(early,quiet=false){
     runs.push({id,kind:R.kind,...(rc&&rc.cal&&rc.cal.off>=2000?{cal:rc.cal}:{}),...(R.gap>=5?{gap:Math.round(R.gap)}:{}),date:R.started,name:R.plan.name,time:R.total,dist:R.totalDist,pace:R.totalDist>30?R.total/R.totalDist*1000:0,log:R.log});
     saveHist();
     if(R.track&&R.track.filter(Boolean).length>1)trackPut(id,R.track);
-    if(R.sess&&!early)coachDone(R.sess,id);
+    if(R.sess&&done)coachDone(R.sess,id);
   }
   const back=R.back||'home';
   R=null;

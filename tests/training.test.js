@@ -102,3 +102,35 @@ exports['Neuinstallation: alle Vorlagen haben eindeutige IDs, doppelte werden re
   eq(new Set(ids2).size, ids2.length, 'doppelte ID repariert');
   noErrors(pg); await close(pg);
 };
+
+exports['Intervalle enden nie von selbst: nach dem Cool-down „Auslaufen“ bis „Beenden“'] = async b => {
+  const pg = await newPage(b, { init: () => { localStorage.setItem('iv_mig3', 'true'); localStorage.setItem('iv_tpl_final', 'true');
+    localStorage.setItem('iv_plans', JSON.stringify([{ id: 'i1', kind: 'iv', name: '2 × 400', warm: 0, cool: 1, sets: [{ reps: 2, dist: 400, pace: 240, rest: 60 }] },
+      { id: 'i2', kind: 'iv', name: 'Ohne Cool-down', warm: 0, cool: 0, sets: [{ reps: 1, dist: 400, pace: 240, rest: 0 }] }])); } });
+  await recordSay(pg);
+  await startFirst(pg, 'iv');
+  await sim(pg, 400, 96); await sim(pg, 0, 60); await sim(pg, 400, 96); // 2 × 400 m mit Pause
+  eq(await pg.evaluate(() => R.steps[R.i].type), 'cool', 'Cool-down läuft');
+  await pg.evaluate(() => { R.stepTime = 70; R.last = Date.now(); tick(); });   // Cool-down (60 s) vorbei
+  eq(await pg.evaluate(() => [R.state, R.steps[R.i].type, R.steps[R.i].label, Math.round(R.stepTime)]), ['run', 'post', 'Auslaufen', 10], 'läuft weiter als „Auslaufen“');
+  eq(await pg.textContent('#rnext'), 'Beenden, wann du willst', 'Hinweis');
+  eq(await pg.textContent('#runit'), 'seit Trainingsende', 'Ring zeigt Zeit seit Ende');
+  eq(await pg.textContent('#rcountl'), 'Ø Pace', 'Ø Pace statt Intervall-Zähler');
+  ok(!(await pg.isVisible('#rskip')), 'kein Überspringen im Auslaufen');
+  // bleibt auch nach langer Zeit aktiv, Strecke zählt weiter
+  await pg.evaluate(() => { R.stepTime = 600; R.stepDist = 1500; R.totalDist += 1500; R.last = Date.now(); tick(); });
+  eq(await pg.evaluate(() => [R.state, R.steps[R.i].type]), ['run', 'post'], 'nach 10 min weiterhin aktiv');
+  const s = (await said(pg)).join(' | ');
+  ok(/#beep fin_1$/.test(s.split(' | ').find(x => /fin_1/.test(x)) || ''), '„Feierabend, dit Trainin is vorbei“ beim Übergang: ' + s.slice(-80));
+  await pg.click('.ctl .cbtn:has-text("Beenden")');
+  const r = await pg.evaluate(() => runs[runs.length - 1]);
+  eq(r.log.map(l => l.label), ['Intervall 1/2', 'Pause', 'Intervall 2/2', 'Cool-down', 'Auslaufen'], 'Verlauf mit Auslaufen');
+  ok(!(await said(pg)).some(x => /fin_1/.test(x)), 'beim Beenden kein zweites „Feierabend“');
+  // auch ohne Cool-down: nach dem letzten Intervall weiter
+  await pg.evaluate(() => { setKind('iv'); show('home'); });
+  await pg.click('#plans .group:has-text("Ohne Cool-down") .play');
+  await pg.click('#runwait .btn.fill');
+  await sim(pg, 400, 96);
+  eq(await pg.evaluate(() => [R.state, R.steps[R.i].type]), ['run', 'post'], 'ohne Cool-down ebenfalls kein automatisches Ende');
+  noErrors(pg); await close(pg);
+};

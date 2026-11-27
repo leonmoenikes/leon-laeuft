@@ -38,7 +38,11 @@ exports['Km-Schild gleicht ab, Ziel stoppt die Uhr, Korrektur wird vorgeschlagen
   eq(await pg.textContent('#ract'), 'Ziel ✓', 'Ziel-Taste auf den letzten 600 m');
   await pg.evaluate(() => { R.rawDist = 5080; });
   await pg.click('#ract');
+  eq(await pg.evaluate(() => [R.state, R.steps[R.i].type, Math.round(R.goal.dist)]), ['run', 'post', 5000], 'nach dem Ziel: Auslaufen');
+  ok(!(await pg.isVisible('#ract')), 'keine Ziel-Taste mehr im Auslaufen');
+  await pg.click('.ctl .cbtn:has-text("Beenden")');
   const r = await pg.evaluate(() => runs[runs.length - 1]);
+  eq(r.goal.dist, 5000, 'Zieldistanz gespeichert');
   eq([Math.round(r.dist), r.cal], [5000, { off: 5000, raw: 5080 }], 'Rennen beendet mit Abgleich');
   ok(await pg.isVisible('text=Distanz-Korrektur auf −1,6 % setzen'), 'Vorschlag −1,6 %');
   await pg.click('text=Distanz-Korrektur auf −1,6 % setzen');

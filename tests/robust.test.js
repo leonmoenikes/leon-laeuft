@@ -36,6 +36,7 @@ exports['GPS-Lücke über mehrere Kilometer: Splits bleiben vollständig (Lauf u
   await sim(pg, 1000, 300);
   await sim(pg, 3500, 1050);   // ungerade 500-m-Marke nach Sprung: km 2 und 3 dürfen nicht fehlen
   await sim(pg, 10000, 3000);
+  await pg.evaluate(() => finish(true, true));
   eq(await pg.evaluate(() => runs[runs.length - 1].log.map(l => [l.label, Math.round(l.time)])), [['Km 1', 300], ['Km 2', 375], ['Km 3', 375], ['Km 4', 1950]], 'Rennen: keine Lücke in den Kilometern');
   noErrors(pg); await close(pg);
 };

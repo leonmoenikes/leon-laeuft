@@ -31,15 +31,18 @@ exports['Lauf mit Dauerziel: km-Ansagen mit Tempo-Hinweis, Halbzeit, Ende nach Z
   await recordSay(pg);
   await startFirst(pg, 'run');
   for (const [d, t] of [[1000, 312], [2000, 640], [2900, 905], [3000, 940], [4000, 1290], [5000, 1650], [5440, 1800]]) await sim(pg, d, t);
+  eq(await pg.evaluate(() => [R.state, R.steps[R.i].type, Math.round(R.goal.time)]), ['run', 'post', 1800], 'nach 30 min: Ziel, dann Auslaufen');
+  await sim(pg, 5800, 1950);   // ausgelaufen
+  await pg.click('.ctl .cbtn:has-text("Beenden")');
   const s = (await said(pg)).join(' | ');
   ok(/^start_\d \| #beep nm_dauer n30 minuten tempo n5 n30 prokm/.test(s), 'Start-Ansage: ' + s.slice(0, 80));
   ok(/km n1 tempo n5 n12 slower_\d/.test(s), 'km 1 zu schnell → langsamer');
   ok(/km n2 tempo n5 n28 ok_\d/.test(s), 'km 2 im Ziel → passt');
   ok(/rhalf_1/.test(s), 'Halbzeit');
   ok(/km n4 tempo n5 n50 faster_\d/.test(s), 'km 4 zu langsam → schneller');
-  ok(/fin_1 n5 komma n4 km end_\d/.test(s), 'Ende nach 30 min');
+  ok(/#beep fin_1 \| #beep n5 komma n8 km end_\d$/.test(s), 'Ziel-Ansage, dann beim Beenden Gesamtstrecke: ' + s.slice(-60));
   const r = await pg.evaluate(() => runs[runs.length - 1]);
-  eq([r.kind, r.log.map(l => l.label)], ['run', ['Km 1', 'Km 2', 'Km 3', 'Km 4', 'Km 5', 'Km 6 (440 m)']], 'Verlauf mit km-Splits');
+  eq([r.kind, r.log.map(l => l.label), r.goal], ['run', ['Km 1', 'Km 2', 'Km 3', 'Km 4', 'Km 5', 'Km 6 (440 m)', 'Auslaufen'], { time: 1800, dist: 5440 }], 'Verlauf: km-Splits bis zum Ziel, dann Auslaufen');
   noErrors(pg); await close(pg);
 };
 

@@ -467,7 +467,7 @@ th{color:var(--mut);font-weight:500;font-size:12px;text-transform:uppercase}
 </div>
 
 <script>
-const APP_VER='2026-11-23.1'; // bei Änderungen hochzählen – wird in den Einstellungen angezeigt
+const APP_VER='2026-11-27.1'; // bei Änderungen hochzählen – wird in den Einstellungen angezeigt
 /* ---------- Helfer ---------- */
 // Zeitbasis für die Lauf-Engine: Wanduhr. performance.now() bleibt auf dem iPhone stehen, solange das
 // Gerät schläft (gesperrter Bildschirm ohne Musik) – die Laufzeit wäre danach zu kurz.
@@ -645,7 +645,7 @@ function renderEd(){
       ${ed.goal==='time'?`<label class="cell"><span class="l">Dauer (Minuten)</span><input type="number" inputmode="numeric" min="1" value="${ed.dur}" oninput="ed.dur=Math.max(1,num(this.value));edSum()"></label>`:''}
       ${ed.goal==='dist'?`<label class="cell"><span class="l">Distanz (km)</span><input type="number" inputmode="decimal" step="0.5" min="0.5" value="${ed.dist/1000}" oninput="ed.dist=Math.round((parseFloat(String(this.value).replace(',','.'))||0)*1000);edSum()"></label>`:''}
     </div>
-    <p class="foot">${ed.goal==='time'?'Nach Ablauf der Zeit ist der Lauf beendet.':ed.goal==='dist'?'Nach der Distanz ist der Lauf beendet; 100 m vorher gibt es eine Ansage.':'Ohne Ziel – du beendest den Lauf selbst.'}</p>
+    <p class="foot">${ed.goal==='time'?'Nach Ablauf der Zeit meldet die App das Ziel und zeichnet weiter auf, bis du „Beenden“ tippst.':ed.goal==='dist'?'Nach der Distanz meldet die App das Ziel und zeichnet weiter auf, bis du „Beenden“ tippst; 100 m vorher gibt es eine Ansage.':'Ohne Ziel – du beendest den Lauf selbst.'}</p>
     <div class="head">Tempo</div>
     <div class="group">
       <label class="cell"><span class="l">Zieltempo</span><input class="sw" type="checkbox" ${ed.pace?'checked':''} onchange="ed.pace=this.checked?(ed.lastPace||330):0;renderEd()"></label>
@@ -662,7 +662,7 @@ function renderEd(){
     </div>
     <div class="head">Renneinteilung (Negativ-Split)</div>
     <div class="group" id="rsplits"></div>
-    <p class="foot">Der erste Kilometer ist etwas ruhiger, die letzten zwei etwas schneller – in Summe genau deine Zielzeit. Jeden Kilometer hörst du Zwischenzeit und Abstand zum Plan, auf den ersten 2 km wirst du gebremst, wenn du zu schnell losläufst. Kein Warm-up: vorher selbst einlaufen. Das GPS misst oft etwas länger als die offiziellen Kilometerschilder – mit der Distanz-Korrektur in den Einstellungen ausgleichbar.</p>`;
+    <p class="foot">Der erste Kilometer ist etwas ruhiger, die letzten zwei etwas schneller – in Summe genau deine Zielzeit. Jeden Kilometer hörst du Zwischenzeit und Abstand zum Plan, auf den ersten 2 km wirst du gebremst, wenn du zu schnell losläufst. Im Ziel hörst du die Endzeit, danach zeichnet die App weiter auf, bis du „Beenden“ tippst. Kein Warm-up: vorher selbst einlaufen. Das GPS misst oft etwas länger als die offiziellen Kilometerschilder – mit der Distanz-Korrektur in den Einstellungen ausgleichbar.</p>`;
   }else{
     h=`${name}
     <div class="head">Aufwärmen</div>
@@ -985,7 +985,8 @@ function enterStep(i){
   if(R.free){const f=R.free;
     t=`Lauf. ${f.goal==='time'?spDur(f.dur):f.goal==='dist'?spDist(f.dist):'Freier Lauf'}${f.pace?'. Tempo '+spPace(f.pace):''}.`;
     tk=[TK.nm('Dauerlauf'),...(f.goal==='time'?TK.dur(f.dur):f.goal==='dist'?TK.dist(f.dist):[]),...(f.pace?TK.pace(f.pace,true):[])]}
-  if(s.type==='post'){ // Training geschafft – Aufzeichnung läuft weiter
+  if(s.type==='post'){ // Training geschafft – Aufzeichnung läuft weiter (Rennen: Endzeit wurde schon angesagt)
+    if(R.race){paint();return}
     if(settings.musicMode)playPattern('end');
     else cue('end','Training geschafft. Die Aufzeichnung läuft weiter, bis du beendest.',true,['@fin']);
     paint();return}
@@ -996,14 +997,23 @@ function logStep(){
   R.log.push({type:s.type,label:s.label,target:s.type==='run'?s.pace:null,tdist:s.dist||null,dist:R.stepDist,time:R.stepTime});
 }
 // carry: Sekunden, die über das Ende des Abschnitts hinausliefen (z. B. Bildschirm war kurz aus) – zählen zum nächsten
-// Nach dem letzten Abschnitt eines Intervalltrainings (auch Plan-Einheiten) endet der Lauf nicht von selbst:
-// es folgt der offene Abschnitt "Auslaufen", bis "Beenden" getippt wird. Lauf mit Ziel und Rennen enden wie bisher.
+// Kein Training endet von selbst: Nach dem letzten Abschnitt (Intervalle, Plan-Einheiten), nach Zeit-/Distanzziel
+// und im Ziel eines Rennens folgt der offene Abschnitt "Auslaufen", bis "Beenden" getippt wird.
+// Kilometerzeiten und Zielzeit werden dabei im Moment des Ziels festgehalten.
 function next(carry=0){logStep();
   if(R.i+1>=R.steps.length){
-    if(R.race||R.free||R.progDone){finish(false);return}
-    R.progDone=true;R.steps.push({type:'post',label:'Auslaufen'});
+    if(R.progDone){finish(false);return}
+    R.progDone=true;R.goal={time:R.total,dist:R.totalDist};
+    const S=R.race||R.free;if(S)R.log=kmLog(S);
+    if(R.race&&!R.stopQuiet){const T=R.total,good=T<=R.race.T+0.5; // Rennen: Endzeit ansagen
+      raceTalk(`Ziel! Endzeit ${spTime(T)}. ${good?'Zielzeit geknackt!':'Knapp vorbei.'}`,['#beep','@rfin','rtime',...TK.time(T),good?'@rgood':'@rmiss'],'end')}
+    R.steps.push({type:'post',label:'Auslaufen'});
   }
   enterStep(R.i+1);R.stepTime=Math.max(0,carry)}
+// Kilometer-Splits (Lauf, Rennen) aus den bisherigen Splits + angefangenem Kilometer
+function kmLog(S){const rc=R.race,from=S.splits.length*1000,remD=R.stepDist-from,last=R.stepTime-S.lastKmT;
+  return [...S.splits.map(x=>({type:'run',label:`Km ${x.k}`,target:x.pace||null,tdist:1000,dist:1000,time:x.time})),
+    ...(remD>30?[{type:'run',label:`Km ${S.splits.length+1}${remD<990?` (${Math.round(remD)} m)`:''}`,target:rc?rc.segs[Math.min(rc.segs.length-1,S.splits.length)].pace:(S.pace||null),tdist:remD,dist:remD,time:last}]:[])]}
 function skipStep(){if(R&&R.state==='run'&&confirm('Abschnitt überspringen?'))next()}
 function togglePause(){
   if(!R||R.state!=='run')return;R.paused=!R.paused;if(R.paused&&R.track.length&&R.track[R.track.length-1])R.track.push(null);R.win=[];R.kf=null;R.spd=null;R.last=nowMs();
@@ -1059,7 +1069,7 @@ function paint(){
   $('#v-run').dataset.t=vt;$('#lock').dataset.t=vt;
   const p=curPace();
   let remTxt,unit,frac;
-  const F=R.free;
+  const F=post?null:R.free;
   if(F&&F.goal==='time'){remTxt=fmtTime(Math.ceil(Math.max(0,F.dur-R.stepTime)));unit='verbleibend';frac=R.stepTime/F.dur}
   else if(F&&F.goal==='free'){remTxt=km2(R.stepDist);unit='Kilometer';frac=(R.stepDist%1000)/1000}
   else if(s.type==='run'){remTxt=String(Math.ceil(Math.max(0,s.dist-R.stepDist)));unit='Meter';frac=R.stepDist/s.dist}
@@ -1069,7 +1079,7 @@ function paint(){
   const sub=post?'Training geschafft · beenden, wann du willst':s.type==='run'?fmtDist(s.dist)+' @ '+fmtPace(s.pace)+' /km':s.type==='rest'?'Locker traben oder gehen':s.type==='warm'?'Locker einlaufen':'Locker auslaufen';
   ['#rtl','#ltl'].forEach(sel=>{const k=$(sel).children;for(let j=0;j<k.length;j++)k[j].firstChild.style.width=(j<R.i?100:j===R.i?frac*100:0)+'%'});
   let dtxt='',dcol='',tgt=s.pace,rsub=sub;
-  const rc=R.race,rdiff=rc?racePlanAt(R.stepDist)-R.stepTime:0;
+  const rc=post?null:R.race,rdiff=rc?racePlanAt(R.stepDist)-R.stepTime:0;
   if(rc){const a=Math.round(Math.abs(rdiff)),sg=raceSeg(R.stepDist);tgt=sg.pace;
     rsub=`Ziel ${fmtTime(rc.T)} · km ${rc.segs.indexOf(sg)+1} @ ${fmtPace(sg.pace)} /km`;
     dtxt=a<=2?'Im Plan':`${a} s ${rdiff>0?'vor':'hinter'} Plan`;
@@ -1101,7 +1111,7 @@ function paint(){
     if(rc){const near=rc.D-R.stepDist<600;ra.textContent=near?'Ziel ✓':'Km-Schild';ra.onclick=near?raceFinish:kmSign}
     $('#rnextdot').className=rc||F?'k-run':nx?'k-'+nx.type:'';
     if(rc){const sg=raceSeg(R.stepDist),i=rc.segs.indexOf(sg);$('#rnext').textContent=`Bei ${i+1===rc.segs.length?'Ziel':'km '+(i+1)}: Soll ${fmtTime(sg.cum)}`}
-    else if(F)$('#rnext').textContent=F.goal==='time'?`Ende nach ${fmtTime(F.dur)}`:F.goal==='dist'?`Ziel bei ${fmtDist(F.dist)}`:'Beenden, wann du willst';
+    else if(F)$('#rnext').textContent=F.goal==='time'?`Ziel nach ${fmtTime(F.dur)}, danach Auslaufen`:F.goal==='dist'?`Ziel bei ${fmtDist(F.dist)}, danach Auslaufen`:'Beenden, wann du willst';
     else $('#rnext').textContent=nx?(nx.type==='run'?`${nx.label} · ${fmtDist(nx.dist)} @ ${fmtPace(nx.pace)}`:nx.type==='rest'?`Pause · ${fmtTime(nx.dur)}`:`${nx.label} · ${fmtTime(nx.dur)}`):post?'Beenden, wann du willst':'Auslaufen, bis du beendest';
   }else{
     $('#lstep').textContent=s.label;$('#lcount').textContent=s.type==='run'?cnt:'';
@@ -1121,21 +1131,17 @@ function finish(early,quiet=false){
   stopSensors();R.state='done';setLocked(false);clearLive();
   const rc=R.race;
   if(quiet){}
-  else if(rc&&!early){const good=R.total<=rc.T+0.5;
-    raceTalk(`Ziel! Endzeit ${spTime(R.total)}. ${good?'Zielzeit geknackt!':'Knapp vorbei.'}`,['#beep','@rfin','rtime',...TK.time(R.total),good?'@rgood':'@rmiss'],'end');
-  }
   else if(settings.musicMode)playPattern('end');
   else if(berlinOn())say(['#beep',...(R.progDone?[]:['@fin']),...TK.km(R.totalDist),'@end']);
   else{speak(`Training beendet. ${(R.totalDist/1000).toFixed(2).replace('.',' Komma ')} Kilometer.`);beep(1320,0.5)}
   // Lauf und Rennen: Verlauf mit Kilometer-Splits statt eines einzigen Abschnitts
+  // vor dem Ziel beendet: km-Splits bis jetzt (nach dem Ziel stehen sie schon im Log, dahinter das Auslaufen)
   const S=rc||R.free;
-  if(S){const from=S.splits.length*1000,remD=R.stepDist-from,last=R.stepTime-S.lastKmT;
-    R.log=[...S.splits.map(x=>({type:'run',label:`Km ${x.k}`,target:x.pace||null,tdist:1000,dist:1000,time:x.time})),
-      ...(remD>30?[{type:'run',label:`Km ${S.splits.length+1}${remD<990?` (${Math.round(remD)} m)`:''}`,target:rc?rc.segs[Math.min(rc.segs.length-1,S.splits.length)].pace:(S.pace||null),tdist:remD,dist:remD,time:last}]:[])]}
+  if(S&&!R.progDone)R.log=kmLog(S);
   let id=null;
   if(R.total>=10){
     id='r'+Date.now();
-    runs.push({id,kind:R.kind,...(rc&&rc.cal&&rc.cal.off>=2000?{cal:rc.cal}:{}),...(R.gap>=5?{gap:Math.round(R.gap)}:{}),date:R.started,name:R.plan.name,time:R.total,dist:R.totalDist,pace:R.totalDist>30?R.total/R.totalDist*1000:0,log:R.log});
+    runs.push({id,kind:R.kind,...(rc&&rc.cal&&rc.cal.off>=2000?{cal:rc.cal}:{}),...(R.gap>=5?{gap:Math.round(R.gap)}:{}),...(R.goal?{goal:{time:Math.round(R.goal.time),dist:Math.round(R.goal.dist)}}:{}),date:R.started,name:R.plan.name,time:R.total,dist:R.totalDist,pace:R.totalDist>30?R.total/R.totalDist*1000:0,log:R.log});
     saveHist();
     if(R.track&&R.track.filter(Boolean).length>1)trackPut(id,R.track);
     if(R.sess&&done)coachDone(R.sess,id);
@@ -1538,6 +1544,7 @@ async function showRun(id){
   $('#detail').innerHTML=`<div class="hk-${k}" style="margin:4px 4px 0"><span class="tag">${HK[k].t}</span></div><div class="large" style="margin-top:6px">${esc(r.name)}</div><p class="foot" style="margin:-8px 4px 14px">${fmtDate(r.date)}</p>
   <div class="group stats"><div><b>${km2(r.dist)}</b><small>km</small></div><div><b>${fmtTime(r.time)}</b><small>Zeit</small></div><div><b>${fmtPace(r.pace)}</b><small>Ø min/km</small></div></div>
   ${cal}
+  ${r.goal&&r.goal.time<r.time-3?`<p class="foot">${k==='race'?'Im Ziel':'Ziel erreicht'} nach ${fmtTime(r.goal.time)} (${km2(r.goal.dist)} km) – danach ${fmtTime(r.time-r.goal.time)} ausgelaufen.</p>`:''}
   ${r.gap?`<p class="foot">Der Bildschirm war bei diesem Lauf insgesamt ${fmtTime(r.gap)} aus. Die Zeit lief weiter, die Strecke in dieser Zeit ist als Luftlinie geschätzt.</p>`:''}
   ${sp.length>=2?`<div class="head">Tempo je Kilometer</div><div class="group cwrap"><div class="csub">Tippe auf einen Punkt · oben = schneller</div><div id="pchart" class="cbox"></div></div>`:''}
   <div id="trkwrap" hidden><div class="head">Strecke</div><div class="group cwrap"><div id="trk" class="cbox"></div></div>
@@ -1563,7 +1570,7 @@ function bestTimes(){
   runs.forEach(r=>{const k=kindOf(r);
     const km=r.log.filter(l=>/^Km \d+$/.test(l.label)&&l.dist>=990).map(l=>l.time*1000/l.dist);
     out.forEach(o=>{if(o.n%1===0)for(let i=0;i+o.n<=km.length;i++)take(o,km.slice(i,i+o.n).reduce((a,b)=>a+b,0),r);
-      const D=o.n*1000;if((k==='race'||k==='run')&&r.dist>=D*0.995&&r.dist<=D*1.03)take(o,r.time*D/r.dist,r)});
+      const D=o.n*1000,rt=r.goal?r.goal.time:r.time,rd=r.goal?r.goal.dist:r.dist;if((k==='race'||k==='run')&&rd>=D*0.995&&rd<=D*1.03)take(o,rt*D/rd,r)});
     r.log.forEach(l=>{if(l.type==='run'&&l.tdist===1000&&l.dist>=990&&!/^Km /.test(l.label))take(out[0],l.time*1000/l.dist,r)});
   });
   return out;
